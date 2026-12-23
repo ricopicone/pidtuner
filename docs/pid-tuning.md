@@ -835,3 +835,4 @@ The saved results, with the frontier of the least load error at peaks of 1.2 to 
 21. Åström, K. J. & Hägglund, T. (2006). *Advanced PID Control*. ISA, Research Triangle Park, NC.
 22. Hägglund, T. & Åström, K. J. (2002). Revisiting the Ziegler–Nichols tuning rules for PI control. *Asian Journal of Control* 4(4), 364–380. [doi:10.1111/j.1934-6093.2002.tb00076.x](https://doi.org/10.1111/j.1934-6093.2002.tb00076.x)
 23. Åström, K. J. & Hägglund, T. (2004). Revisiting the Ziegler–Nichols step response method for PID control. *Journal of Process Control* 14(6), 635–650. [doi:10.1016/j.jprocont.2004.01.002](https://doi.org/10.1016/j.jprocont.2004.01.002)
+24. Garpinger, O., Hägglund, T. & Åström, K. J. (2014). Performance and robustness trade-offs in PID control. *Journal of Process Control* 24(5), 568–577. [doi:10.1016/j.jprocont.2014.02.020](https://doi.org/10.1016/j.jprocont.2014.02.020)

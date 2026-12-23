@@ -94,6 +94,10 @@ REFERENCES: dict[str, Reference] = {
         "Garpinger, O.", 2015,
         "Analysis and Design of Software-Based Optimal PID Controllers",
         "Doctoral thesis, Lund University", "https://lucris.lub.lu.se/ws/files/3650342/5275184.pdf"),
+    "garpinger2014": Reference(
+        "Garpinger, O., Hägglund, T. & Åström, K. J.", 2014,
+        "Performance and robustness trade-offs in PID control",
+        "Journal of Process Control 24(5), 568-577", "https://doi.org/10.1016/j.jprocont.2014.02.020"),
     # Tuning rules
     "astrom2006": Reference(
         "Åström, K. J. & Hägglund, T.", 2006,

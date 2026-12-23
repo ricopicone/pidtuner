@@ -90,6 +90,31 @@ C = pidtuner.pid_tune(GP, "PIDF", 50, T=0.005, Ms=1.4)  # load error 0.418, marg
 - A PI gains little from this, because the crossover and the margin leave it no free parameter.
 - If no design meets the limits, the `ValueError` says why, and suggests an `Ms` or a `pm` if it found one that works.
 
+### What robustness costs
+
+`Ms` is the dial between robustness and load error: a higher limit allows less load error and a loop that is less robust. `trade_off()` designs at several limits, so that you can see the trade before you choose:
+
+```python
+found = pidtuner.trade_off(GP, "PIDF", 50, pm=60, T=0.005)
+print(found)
+```
+
+```
+Ms limit  load error     Ms     Mt   margin   crossover  kind
+     1.4      0.4176   1.39   1.30    60.2°          50  PIDF
+     1.6      0.3656   1.40   1.53    60.0°          50  PIDF
+     1.8      0.3656   1.40   1.53    60.0°          50  PIDF
+       2      0.3656   1.40   1.53    60.0°          50  PIDF
+No design at Ms = 1.2: found no PIDF controller with its crossover at 50 rad/s that keeps the peaks of S and T at or below 1.2. [...]
+```
+
+- Each row is the design of `pid_tune` with that limit. The limits are 1.2, 1.4, 1.6, 1.8 and 2.0, or those you give as `Ms=(1.4, 1.5, 1.7)`.
+- With this crossover and a margin of at least 60°, a limit of 1.6 in place of 1.4 lowers the load error by 12%. The peak of T rises from 1.30 to 1.53 and the peak of S hardly moves (1.39 to 1.40). A higher limit changes nothing more, because the design with the least load error has those peaks.
+- Without `pm` the margin may fall, and the limit alone says how robust the loop is. Then `trade_off(GP, "PIDF", 50, T=0.005, Ms=(1.4, 1.5, 1.7, 2.0))` gives load errors of 0.418, 0.0616, 0.0337 and 0.0237, with margins of 60.2°, 48.3°, 39.3° and 33.0°.
+- Without `wc`, each design also has its own crossover: `trade_off(GP, "PIDF", T=0.005)`.
+- `found[1]` is the second design, with its `report()`. `found.Ms_limit`, `found.iae`, `found.Ms` and `found.Mt` are arrays, for a plot. `found.skipped` lists the limits that no design meets, with the reason.
+- The time is that of one design for each limit.
+
 ### Without a crossover
 
 What limits the gain of a loop is usually a delay, so the tuner must know about it. Here it is the delay of the sampling, which comes from `T`: the controller's output is held for a sample, and that delays it by half a sample on average.
@@ -191,6 +216,7 @@ The numbers in brackets are those of the method note's list of references.
 
 - **A crossover and a phase margin**, `pid_tune(L, kind, wc, pm)`. The gains come from equations. A PI is the one PI that meets both [3, eq. 8.12], or an integrator, its limit [3, after eq. 8.13]. A PID or PIDF has two equal zeros, Ti = 4 Td [1, eqs. 9–12; 2], or its integral zero at a fixed ratio below the crossover [1, p. 649].
 - **The least load error at a crossover**, `pid_tune(L, kind, wc, Ms=1.4)`. A search over the integral and derivative gains. The problem is much like one of Karimi, Kunze and Longchamp [16, sec. 3.4], with the crossover fixed, the limits on the peaks of S and T as in [8], and the least load error as the aim.
+- **What robustness costs**, `trade_off(L, kind, wc)`. The designs of `pid_tune` at several limits on the peaks. Garpinger, Hägglund and Åström [24] study this trade-off between load error and robustness for PI and PID controllers.
 - **No crossover**, `pid_tune(L, kind)`. The least load error with the peaks of S and T at most `Ms`: the method of Garpinger and Hägglund [8], described in chapter 4 of [9].
 - **A limit on fast measurement noise**, `Mn`. The limit is on Kp + Kd/Tf, which Šekara and Mataušek [12, eq. 4 and below] use to limit the noise. Garpinger [5, eq. 3.12] states the problem with the H2 norm and a second-order filter.
 - **A limit on random noise**, `noise` or `H2`. `noise` is the rms of the noise in a program's output over that in the measurement: the square root of the ratio of the variances [5, eq. 3.7], for errors that are independent from sample to sample. `H2` is the H2 norm of C·S [5, eq. 3.8]. Garpinger [5, eq. 3.12 and paper IV, eq. 13] looks for the least load error under a limit on it, and Soltesz, Grimholt and Skogestad [13, sec. 4.2] do too.
@@ -214,6 +240,7 @@ The numbers in brackets are those of the method note's list of references.
 - [21] Åström, K. J. & Hägglund, T. (2006). *Advanced PID Control*. ISA, Research Triangle Park, NC.
 - [22] Hägglund, T. & Åström, K. J. (2002). Revisiting the Ziegler–Nichols tuning rules for PI control. *Asian Journal of Control* 4(4), 364–380. [doi:10.1111/j.1934-6093.2002.tb00076.x](https://doi.org/10.1111/j.1934-6093.2002.tb00076.x)
 - [23] Åström, K. J. & Hägglund, T. (2004). Revisiting the Ziegler–Nichols step response method for PID control. *Journal of Process Control* 14(6), 635–650. [doi:10.1016/j.jprocont.2004.01.002](https://doi.org/10.1016/j.jprocont.2004.01.002)
+- [24] Garpinger, O., Hägglund, T. & Åström, K. J. (2014). Performance and robustness trade-offs in PID control. *Journal of Process Control* 24(5), 568–577. [doi:10.1016/j.jprocont.2014.02.020](https://doi.org/10.1016/j.jprocont.2014.02.020)
 
 ## Tests
 
@@ -223,7 +250,7 @@ In the root of the repository, run
 uv run --with pytest pytest -q
 ```
 
-or, with pip, `pip install -e . pytest` and then `pytest -q`. There are 892 tests. Many of them run a search, and together they need about 40 minutes of processor time on an M-series Mac.
+or, with pip, `pip install -e . pytest` and then `pytest -q`. There are 908 tests. Many of them run a search, and together they need about 40 minutes of processor time on an M-series Mac.
 
 ## Validation
 
