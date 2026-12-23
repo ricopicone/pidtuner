@@ -28,7 +28,7 @@ from .result import TunedPID
 from .rules import amigo, simc
 from .tune import pid_tune
 
-__version__ = _version("pidtuner")
+__version__ = _version("python-pidtuner")   # the name of the distribution on PyPI
 
 __all__ = ["PID", "REFERENCES", "LoopCheck", "Model", "Reference", "TunedPID", "__version__", "amigo", "check_loop", "half_rule",
            "least_error", "least_error_at", "load_error", "pid_tune", "simc", "step_model"]

@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "pidtuner"
+name = "python-pidtuner"   # the import name is pidtuner; PyPI refuses that name (too close to pid-tuner)
 version = "0.1.0"
 description = "PI, PID and PIDF tuning by published methods"
 readme = "README.md"
@@ -12,9 +12,14 @@ license-files = ["LICENSE"]
 requires-python = ">=3.10"
 authors = [{ name = "Rico Picone" }]
 dependencies = ["numpy", "scipy", "control>=0.10.1"]
+import-names = ["pidtuner"]
 
 [project.urls]
 Homepage = "https://github.com/ricopicone/pidtuner"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/pidtuner"]
+
+# The source archive holds only what is named here, so a file that is only in the working folder is never uploaded.
+[tool.hatch.build.targets.sdist]
+only-include = ["src", "tests", "docs", "validation", "tools", "README.md", "CHANGELOG.md", "LICENSE"]

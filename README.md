@@ -10,7 +10,15 @@ It needs Python 3.10 or later, with numpy, scipy and [python-control](https://py
 
 ## Install
 
-The package isn't on PyPI yet. Install it from a clone:
+```
+pip install python-pidtuner
+```
+
+With uv, the command is `uv add python-pidtuner`.
+
+On PyPI the package is named `python-pidtuner`, and the module you import is `pidtuner`. PyPI does not allow the name `pidtuner`, because it is too close to the name of another project.
+
+To work on the package itself, install it from a clone:
 
 ```
 git clone https://github.com/ricopicone/pidtuner.git
@@ -142,7 +150,7 @@ One count now moves the output by 18 mV. The price is a higher load error, 0.320
 - With `Mn`, the search also finds the filter, so leave out `filter_ratio`. That can help even if the noise is fine: `Mn=C.Mn`, with the C of the first design, keeps the same number and lowers the load error from 0.234 to 0.152.
 - `Mn` applies only without a crossover. `C.Mn` is the value of any design, also of one with a crossover.
 - If a PIDF can't use the derivative part under your limit, you get a PI and a warning. If no design meets it, the `ValueError` gives an `Mn` that works, if there is one.
-- [A primer on Mn](docs/pid-tuning.md#a-primer-on-mn) explains the theory and what `Mn` doesn't cover. You don't need it to use `Mn`.
+- [A primer on Mn](https://github.com/ricopicone/pidtuner/blob/main/docs/pid-tuning.md#a-primer-on-mn) explains the theory and what `Mn` doesn't cover. You don't need it to use `Mn`.
 
 ### Less random noise (optional)
 
@@ -157,7 +165,7 @@ C = pidtuner.pid_tune(GP, "PIDF", T=0.005, noise=6, filter="measurement")  # loa
 - `filter="measurement"` gives another kind of PIDF, with a second-order filter on the whole measurement. It helps against random noise if the program samples fast, more than about 40 times the crossover frequency, or if the limit is strict. It doesn't help against jumps: for the same random noise, its jumps are usually larger.
 - **That PIDF has another formula:** (Kp + Ki/s + Kd·s)/(Tf²s²/2 + Tf·s + 1). Don't put its gains into the formula of the other one. `print(C)` says which one it is, and `C.tf` is right for both. As a program it takes two biquads instead of one.
 - `H2=...` instead of `noise` limits the H2 norm of C·S, the measure of noise in most papers. It needs no `T`, and only works with `filter="measurement"`. Use it to compare a design with published ones.
-- [Part 4 of the method note](docs/pid-tuning.md#part-4-a-limit-on-random-noise) explains the two measures and the filter.
+- [Part 4 of the method note](https://github.com/ricopicone/pidtuner/blob/main/docs/pid-tuning.md#part-4-a-limit-on-random-noise) explains the two measures and the filter.
 
 ### Tuning rules
 
@@ -173,11 +181,11 @@ print(C.model)                                         # the model the rule used
 - Give a delay of the plant as `delay=`, not with `control.pade`: the rules would count a Padé factor as a lag and a zero, and they warn if they see one.
 - `C.Ms` is the peak of the sensitivity in the report. Part 5's table gives the program's own peaks, which are a little higher.
 - Both refuse plants their rules don't cover, such as unstable ones. The error suggests `pid_tune`.
-- [Part 5 of the method note](docs/pid-tuning.md#part-5-simc-and-amigo) gives the formulas, the reductions and how the rules compare with `pid_tune`.
+- [Part 5 of the method note](https://github.com/ricopicone/pidtuner/blob/main/docs/pid-tuning.md#part-5-simc-and-amigo) gives the formulas, the reductions and how the rules compare with `pid_tune`.
 
 ## Methods and sources
 
-The design methods come from the literature: mainly Åström and Hägglund's 1984 paper on phase-margin tuning, Garpinger and Hägglund's 2008 paper on robust PID design, the 2007 paper of Karimi, Kunze and Longchamp on designs with a given crossover, the limits on measurement noise of Šekara and Mataušek (2012), Garpinger (2015) and Soltesz et al. (2017), and the tuning rules of Skogestad (2003) and Åström and Hägglund (2006). [How `pid_tune()` designs a controller](docs/pid-tuning.md) gives each formula and its source, and compares the designs with published ones.
+The design methods come from the literature: mainly Åström and Hägglund's 1984 paper on phase-margin tuning, Garpinger and Hägglund's 2008 paper on robust PID design, the 2007 paper of Karimi, Kunze and Longchamp on designs with a given crossover, the limits on measurement noise of Šekara and Mataušek (2012), Garpinger (2015) and Soltesz et al. (2017), and the tuning rules of Skogestad (2003) and Åström and Hägglund (2006). [How `pid_tune()` designs a controller](https://github.com/ricopicone/pidtuner/blob/main/docs/pid-tuning.md) gives each formula and its source, and compares the designs with published ones.
 
 The numbers in brackets are those of the method note's list of references.
 
@@ -219,7 +227,7 @@ or, with pip, `pip install -e . pytest` and then `pytest -q`. There are 892 test
 
 ## Validation
 
-The scripts in [`validation/`](validation/README.md) compare the designs with published optimal designs and with separate searches. They take too long for the tests, and one needs a report that may not be redistributed. `validation/README.md` says how to run each one, for example
+The scripts in [`validation/`](https://github.com/ricopicone/pidtuner/blob/main/validation/README.md) compare the designs with published optimal designs and with separate searches. They take too long for the tests, and one needs a report that may not be redistributed. `validation/README.md` says how to run each one, for example
 
 ```
 uv run python validation/rules.py
@@ -239,7 +247,7 @@ uv run --no-project --python 3.12 --with-editable . --with rtcbook==0.8.1 python
 - rtcbook 0.8.1 on PyPI has the same files as that commit. The commit named "rtcbook 0.8.1", aa8a3bb, is two commits earlier.
 - The motor in the examples is that of the book's section 8.5. Its numbers are those of `rtcbook.parameters("T1a", examples=True)`.
 
-[CHANGELOG.md](CHANGELOG.md) lists the changes since.
+[CHANGELOG.md](https://github.com/ricopicone/pidtuner/blob/main/CHANGELOG.md) lists the changes since.
 
 ## License
 
