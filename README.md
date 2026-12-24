@@ -76,7 +76,7 @@ Sources: Åström & Hägglund (1984), eqs. 9-12; Ziegler & Nichols (1942)
 
 ### A rule for the integral zero, and two dials
 
-*Not in a release yet: version 0.2.0 on PyPI does not have this. To try it, install from a clone, as above.*
+*New in version 0.3.0.*
 
 Two equal zeros keep the peaks of S and T low. They also leave much load error where the controller must add a lot of phase. `placement="rule"` puts a PIDF's integral zero by a rule instead. The gains still come from a formula: it uses the plant's gain and phase at the crossover, and the slope of its phase there.
 
@@ -271,7 +271,7 @@ In the root of the repository, run
 uv run --with pytest pytest -q
 ```
 
-or, with pip, `pip install -e . pytest` and then `pytest -q`. There are 908 tests. Many of them run a search, and together they need about 40 minutes of processor time on an M-series Mac.
+or, with pip, `pip install -e . pytest` and then `pytest -q`. There are 1,190 tests. Many of them run a search, and together they need about 40 minutes of processor time on an M-series Mac.
 
 ## Validation
 

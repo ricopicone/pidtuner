@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (2026-12-24)
 
 - New: `pid_tune(L, "PIDF", wc, placement="rule")` puts the integral zero by a rule, for less load error than two equal zeros at the same crossover and margin. The gains still come from a formula.
 - New: two dials for it. `position` goes from two equal zeros (0) to the rule (1). `Mt_aim` aims at a peak of T, from 1.2 to 1.5; it is an aim and not a limit.
