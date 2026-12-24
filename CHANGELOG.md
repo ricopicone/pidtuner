@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (2026-12-23)
 
 - New: `trade_off(L, kind, wc, pm, Ms=(...))` designs at several limits `Ms` and returns the designs, so that the load error can be weighed against robustness before a limit is chosen. It uses `pid_tune` for each limit and adds no new design method.
 
