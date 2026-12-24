@@ -28,8 +28,9 @@ class TunedPID(PID):
         The phase margin asked for, in degrees. With the placement
         ``"least-error"`` it is a minimum.
     placement : str or None
-        The placement, if a crossover was asked for. The equations for a PI
-        don't use it.
+        The placement asked for, if a crossover was. The equations for a PI
+        don't use it. With ``"rule"``, ``method`` tells whether the rule's
+        design or two equal zeros came out.
     phase_needed : float or None
         The phase in degrees that the controller must add at ``wc``, if the
         gains come from equations.

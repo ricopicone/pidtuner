@@ -3,6 +3,7 @@
 `pidtuner` designs PI, PID and PIDF controllers in Python, by methods from the literature.
 
 - `pidtuner.pid_tune()` designs a controller for a crossover frequency and a phase margin, or finds the one with the least load error that a robust loop allows.
+- At a given crossover, a rule for the integral zero lowers the load error, and two dials trade load error against the peak of T. This is the one part that is not from the literature yet.
 - `pidtuner.simc()` and `pidtuner.amigo()` tune by two published rules, SIMC and AMIGO.
 - Every design is checked over all frequencies, and its report names the method and its sources.
 
@@ -72,6 +73,23 @@ Sources: Åström & Hägglund (1984), eqs. 9-12; Ziegler & Nichols (1942)
 - A warning also tells you when the peak sensitivity Ms is above 2, which means the loop is sensitive to errors in the plant model.
 - `C.phase_margin`, `C.Ms`, `C.Mt`, `C.Mn`, `C.gain_up`, `C.gain_down` and `C.crossovers` hold the numbers in the report, and `C.references` the publications.
 - `placement="fixed-ratios"` uses the rule of rtcbook 0.2.0: the integral zero is at `wc/10`. The default makes the two zeros equal.
+
+### A rule for the integral zero, and two dials
+
+Two equal zeros keep the peaks of S and T low. They also leave much load error where the controller must add a lot of phase. `placement="rule"` puts a PIDF's integral zero by a rule instead. The gains still come from a formula: it uses the plant's gain and phase at the crossover, and the slope of its phase there.
+
+```python
+C = pidtuner.pid_tune(GP, "PIDF", 50)                                  # load error 0.259, Mt 1.19
+C = pidtuner.pid_tune(GP, "PIDF", 50, placement="rule")                # load error 0.113, Mt 1.28
+C = pidtuner.pid_tune(GP, "PIDF", 50, placement="rule", position=0.5)  # load error 0.155, Mt 1.21
+C = pidtuner.pid_tune(GP, "PIDF", 50, placement="rule", Mt_aim=1.5)    # load error 0.101, Mt 1.38
+```
+
+- All four have the crossover and the 60° margin exactly, and the peak of S hardly moves (1.25 to 1.26). What the rule spends is the peak of T.
+- `position` is a dial from two equal zeros (0) to the rule (1).
+- `Mt_aim` is a dial by the peak of T to aim at, from 1.2 to 1.5. It is an aim and not a limit. The report gives the peak that came out, with a note if it is above the aim and a warning if it is more than 5% above. For a limit that holds, use `Ms`, as in the next section.
+- The rule and the dials are for a PIDF, a margin of 60°, a `filter_ratio` from 3 to 10, and a controller that must add 20° or more. Below 20°, or if the rule's design fails the checks, you get two equal zeros and a warning.
+- **This is the one method in the package that is not from a published paper.** The rule and the dials come from a study by the package's author that is not yet published. They were tested once on random plants that no fit had used, all with no pole in the right half-plane and a gain that never rises with frequency. The rule and the `position` dial passed their tests. `Mt_aim` passed at 1.5 and 1.4 and failed at 1.3 and 1.2, so below 1.4 read the peak that comes out. [The method note](https://github.com/ricopicone/pidtuner/blob/main/docs/pid-tuning.md#pidf-by-the-placement-rule-and-its-two-dials) has the formulas and the test results.
 
 ### The least load error at a crossover
 
@@ -210,11 +228,12 @@ print(C.model)                                         # the model the rule used
 
 ## Methods and sources
 
-The design methods come from the literature: mainly Åström and Hägglund's 1984 paper on phase-margin tuning, Garpinger and Hägglund's 2008 paper on robust PID design, the 2007 paper of Karimi, Kunze and Longchamp on designs with a given crossover, the limits on measurement noise of Šekara and Mataušek (2012), Garpinger (2015) and Soltesz et al. (2017), and the tuning rules of Skogestad (2003) and Åström and Hägglund (2006). [How `pid_tune()` designs a controller](https://github.com/ricopicone/pidtuner/blob/main/docs/pid-tuning.md) gives each formula and its source, and compares the designs with published ones.
+The design methods come from the literature: mainly Åström and Hägglund's 1984 paper on phase-margin tuning, Garpinger and Hägglund's 2008 paper on robust PID design, the 2007 paper of Karimi, Kunze and Longchamp on designs with a given crossover, the limits on measurement noise of Šekara and Mataušek (2012), Garpinger (2015) and Soltesz et al. (2017), and the tuning rules of Skogestad (2003) and Åström and Hägglund (2006). [How `pid_tune()` designs a controller](https://github.com/ricopicone/pidtuner/blob/main/docs/pid-tuning.md) gives each formula and its source, and compares the designs with published ones. One method is not from the literature: the placement rule and its two dials, below.
 
 The numbers in brackets are those of the method note's list of references.
 
 - **A crossover and a phase margin**, `pid_tune(L, kind, wc, pm)`. The gains come from equations. A PI is the one PI that meets both [3, eq. 8.12], or an integrator, its limit [3, after eq. 8.13]. A PID or PIDF has two equal zeros, Ti = 4 Td [1, eqs. 9–12; 2], or its integral zero at a fixed ratio below the crossover [1, p. 649].
+- **A rule for the integral zero, and two dials**, `pid_tune(L, "PIDF", wc, placement="rule")`. The gains come from the same angle condition [1, eq. 9]. The integral zero is put by a rule, and the dials `position` and `Mt_aim`, from a study by the package's author that is not yet published. The method note gives the formulas, what they were tested on, and where `Mt_aim` failed its test.
 - **The least load error at a crossover**, `pid_tune(L, kind, wc, Ms=1.4)`. A search over the integral and derivative gains. The problem is much like one of Karimi, Kunze and Longchamp [16, sec. 3.4], with the crossover fixed, the limits on the peaks of S and T as in [8], and the least load error as the aim.
 - **What robustness costs**, `trade_off(L, kind, wc)`. The designs of `pid_tune` at several limits on the peaks. Garpinger, Hägglund and Åström [24] study this trade-off between load error and robustness for PI and PID controllers.
 - **No crossover**, `pid_tune(L, kind)`. The least load error with the peaks of S and T at most `Ms`: the method of Garpinger and Hägglund [8], described in chapter 4 of [9].

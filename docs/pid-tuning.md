@@ -2,7 +2,7 @@
 
 `pidtuner.pid_tune()` designs a PI, PID or PIDF controller C for a loop L (plant times sensor). There are three ways to use it:
 
-- `pid_tune(L, kind, wc, pm)`: the loop C·L crosses 0 dB at `wc` with the phase margin `pm`. [Part 1](#part-1-a-given-crossover) explains it.
+- `pid_tune(L, kind, wc, pm)`: the loop C·L crosses 0 dB at `wc` with the phase margin `pm`. [Part 1](#part-1-a-given-crossover) explains it. With `placement="rule"`, a rule puts a PIDF's integral zero for less load error, and two dials trade load error against the peak of T ([in Part 1](#pidf-by-the-placement-rule-and-its-two-dials)).
 - `pid_tune(L, kind, wc, Ms=1.4)`: the controller has the least load error that is possible with a crossover at `wc` and a robust loop. [The end of Part 1](#the-least-load-error-at-a-given-crossover) explains it.
 - `pid_tune(L, kind)`: no crossover is given. The controller has the least load error that a robust loop allows. [Part 2](#part-2-no-crossover-given) explains it.
 
@@ -73,9 +73,63 @@ A PID covers −90° < θ < 90°, and a PIDF covers −71.6° < θ < 71.6°. (`e
 
 The same example of [1] names another choice: "the parameter Ti may be chosen so that ωcTi has a given value" (p. 649). With `placement="fixed-ratios"`, the integral zero is at wc/10, and the second zero supplies the rest of the phase. This was the rule of rtcbook 0.2.0. It covers −5.7° < θ < 65.9° for a PIDF. If you change the ratios, `integral_ratio * filter_ratio` must be above 1, or the derivative gain would be negative. (`fixed_ratios()`)
 
+### PIDF by the placement rule, and its two dials
+
+This is the one design in this note that is not from a published paper. It comes from a study by the package's author (2026) that is not yet published, so it has no number in the list at the end. Use it with `placement="rule"`. (`pidtuner.placement`)
+
+**The free parameter.** A PIDF is k(1 + 1/(s·Ti) + s·Td)/(Tf·s + 1), with its filter pole at N·wc. The crossover and the margin fix k and leave one number free [1, eq. 9]. Here that number is the integral corner over the crossover, κ = 1/(wc·Ti). Let θ be the phase the controller must add and n = 1/N, and scale the plant's gain and the crossover to 1. Then the controller p + i/s + d·s/(n·s + 1) has
+
+```
+i = κ k        with k = cos θ − n sin θ
+d = (1 + n²)(sin θ + i)
+p = cos θ − n (sin θ + i)
+```
+
+(`with_corner()`) Two equal zeros are κ = tan(45° − ψ/2)/2, where ψ = θ + atan(1/N) is the lead that the two zeros supply. (`equal_zeros_corner()`) This κ falls to zero as ψ nears 90°. The integral of the error after a unit step in load is 1/Ki, so a small κ means a large load error.
+
+**The rule.** (`rule_corner()`)
+
+```
+κ₁ = 0.183 · exp(−0.196 · ψ/90° − 0.691 · sp)         sp held within −1.671 and −0.104
+κ₂ = 1.285 · k^0.544 · (−sp)^−1.330                    k = √(1 + n²) · cos ψ, as above
+
+κ = κ₁                where sp is −1.5 or more
+κ = min(κ₁, κ₂)       where sp is below −1.5
+```
+
+sp is the slope of the plant's phase at the crossover, in radians per e-fold of frequency: the imaginary part of s·L′(s)/L(s) at s = j·wc. (`slopes()`) A delay τ adds −wc·τ to it, and a resonance near the crossover makes it steep.
+
+κ₁ was fitted to the *target*: of the allowed designs, the one with the least load error whose Mt is at most 1.4, or at most its Ms where that is higher. A design is *allowed* if the closed loop is stable, wc is the highest crossover with the loop gain at most 0.7 from 2·wc up, and any lower crossover has the margin too. These are the conditions of [the search below](#the-method). κ₂ is a cap for a plant whose phase is steep at the crossover. Without it, most of the rule's designs for integrators with a resonance were not allowed.
+
+**The two dials.**
+
+- `position=λ` gives κ = κ₄^(1−λ) · κ^λ, with κ₄ that of two equal zeros and κ the rule's. It goes from two equal zeros at 0 to the rule at 1, and it has no constant of its own. (`position_corner()`)
+- `Mt_aim=M` aims at a peak of T of at most M, from 1.2 to 1.5, with the least load error. At each of 1.5, 1.4, 1.3 and 1.2, κ is a factor times the exponential of a polynomial with 13 terms in ψ/90°, the slopes of the plant's phase and gain, and 1/N. The cap κ₂ applies as in the rule, and a lower aim never gives a larger κ. Between two of those values, ln κ is interpolated. (`peak_corner()`)
+
+**What they are for.** A phase margin of 60°, N from 3 to 10, a controller that must add 20° or more, and plants with no pole in the right half-plane and a gain that never rises with frequency. `pid_tune()` refuses another margin, another type or an N outside that range. Below 20°, or if the rule's design fails [the checks](#the-checks), it returns two equal zeros and shows a warning. For a plant outside the class, the report has a note. (`in_class()`)
+
+**How they were fitted and tested.** The plants are random: lags, integrators, resonances, right-half-plane zeros and delays, each at several crossovers. The rule and `Mt_aim` were each fitted on one set of plants; `position` needs no fit. All three were then tested once, on new random plants that no fit had used, with N = 3 and N = 10. A case is counted if the controller must add 20° or more and some allowed design at that crossover keeps both peaks to 2 or less.
+
+| | Test cases | Result |
+|---|---|---|
+| The rule | 3,442 cases of 470 new plants | 18 designs not allowed. Load error a median 7% to 9% above the target's, by test set. |
+| `position` | 3,231 cases of 461 further new plants, where both ends are allowed | Every design at 0.25, 0.5 and 0.75 allowed. In 97.5% to 99.4% of a set's cases, the load error never rises and Mt never falls from one step to the next. Halfway, the load error is a median 0.64 to 0.72 of that of two equal zeros. |
+| `Mt_aim` at 1.5 and 1.4 | 3,260 cases of 463 of those further plants | Passed. Mt within 5% of the aim in 94.8% to 98.8% of a set's cases. Load error a median 3% to 8% above the least that the aim allows. |
+| `Mt_aim` at 1.3 and 1.2 | the same | **Failed.** At 1.3, Mt is within 5% of the aim in only 87.1% of one set's cases, and in 63.7% of those for integrators with a resonance. |
+
+What this doesn't show:
+
+- The 47 cases where a step of `position` goes the wrong way all need less than 50° of lead. There the two ends are close, and two equal zeros can even have the larger κ.
+- `position` promises no particular peak. `Mt_aim` is an aim: the tuner compares the Mt that came out with it, and says so if it is above.
+- Values of `Mt_aim` between the four that were fitted were not tested.
+- The rule itself meets the pass mark of `Mt_aim=1.5` on all four test sets, so at 1.5 the test doesn't tell the two apart.
+- For a limit that holds, use the search with `Ms`. It limits the peaks of both S and T.
+
+On the motor at 50 rad/s (ψ = 77.9°) the load errors are 0.259 for two equal zeros, 0.155 halfway, 0.113 for the rule and 0.101 for `Mt_aim=1.5`, with Mt of 1.19, 1.21, 1.28 and 1.38. The search with `pm=60, Ms=1.4` gives 0.100, with an Mt of 1.40.
+
 ## Which type you get
 
-`pid_tune()` tries the type you ask for, then simpler ones: PIDF or PID, then PI, then an integrator. It returns the first one that can have the phase θ and passes the checks below. If that isn't the type you asked for, Python shows a warning. If none passes, the error says what was wrong with each.
+`pid_tune()` tries the type you ask for, then simpler ones: PIDF or PID, then PI, then an integrator. It returns the first one that can have the phase θ and passes the checks below. If that isn't the type you asked for, Python shows a warning. If none passes, the error says what was wrong with each. With `placement="rule"`, the rule's PIDF comes first and a PIDF with two equal zeros second.
 
 ## The checks
 

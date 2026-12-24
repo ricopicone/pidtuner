@@ -10,6 +10,7 @@ from math import atan, degrees
 import control as ct
 import numpy as np
 
+from . import placement as _placement
 from .controllers import PID, polynomials
 from .crossover import least_error_at, least_peak_at, most_margin_at
 from .designs import equal_zeros, fixed_ratios, integrator, phase_needed, pi
@@ -21,7 +22,7 @@ from .result import TunedPID, _a
 
 __all__ = ["pid_tune"]
 
-_PLACEMENTS = ("equal-zeros", "fixed-ratios", "least-error")
+_PLACEMENTS = ("equal-zeros", "fixed-ratios", "least-error", "rule")
 _FILTERS = ("derivative", "measurement")
 _MAX_PEAK = 2.0  # Garpinger (2015), pp. 33 and 64: reasonable values of Ms and Mt are 1.2 to 2.0
 _DEFAULT_PEAK = 1.4  # Garpinger (2015) uses it as the standard limit
@@ -31,6 +32,7 @@ _PEAK_TOLERANCE = 1.005
 _MUCH = 0.7  # a note says so if the design without a limit on the peaks has less than this much of the load error
 _PROGRAM_TOLERANCE = 1.05  # for a given crossover, a note says so if the program's peaks are higher than this, over the design's
 _FILTER_RATIO = 3.0  # the filter pole over the crossover
+_AIM_TOLERANCE = 1.05  # a peak of T this much above the aim of the peak dial is a warning; the dial's test used the same 5%
 _DELAY = "such as the delay of its sampling. Give the sample period T to include that"
 _DELAY_IN_L = ("such as the delay of its sampling. Include that in L, for example "
                "L * control.tf(*control.pade(T / 2, 3)) for a sample period T")
@@ -40,7 +42,8 @@ _NEGATE = "If L's gain is meant to be negative, tune -L and negate the gains."
 @dataclass(frozen=True)
 class _Method:
     """A design method with its options set. ``low`` and ``high`` are the
-    ends of its range of controller phase, in degrees."""
+    ends of its range of controller phase, in degrees. ``label`` names its
+    design in a message, if the type alone doesn't."""
 
     kind: str
     design: Callable[[complex, float, float], PID | None]
@@ -49,8 +52,15 @@ class _Method:
     text: str
     citation: str
     keys: tuple[str, ...]
+    label: str | None = None
+
+    @property
+    def name(self) -> str:
+        return self.label or _a(self.kind)
 
     def out_of_range(self, theta: float) -> str:
+        if 0 < theta < self.low:
+            return f"is for a controller that adds {self.low:g}° or more"
         if theta > 0 or theta >= self.high > -90:
             return "can't add phase" if self.high <= 0 else f"can add {self.high:.1f}° at most"
         if self.kind == "i":
@@ -65,12 +75,12 @@ def _methods(kind: str, placement: str, integral_ratio: float, filter_ratio: flo
         N = filter_ratio if kind == "pidf" else None
         lag = degrees(atan(1 / N)) if N else 0.0
         pole = f"filter pole at {N:g} wc" if N else "no filter"
-        if placement == "equal-zeros":
+        if placement in ("equal-zeros", "rule"):  # behind the rule, two equal zeros are the next to try
             methods.append(_Method(
                 kind, lambda P, wc, theta: equal_zeros(P, wc, theta, N), lag - 90, 90 - lag,
                 f"two equal zeros (Ti = 4 Td), {pole}",
                 f"{REFERENCES['astrom1984'].short}, eqs. 9-12; {REFERENCES['ziegler1942'].short}",
-                ("astrom1984", "ziegler1942")))
+                ("astrom1984", "ziegler1942"), f"{_a(kind)} with two equal zeros" if placement == "rule" else None))
         else:
             zero = degrees(atan(integral_ratio))
             methods.append(_Method(
@@ -84,6 +94,36 @@ def _methods(kind: str, placement: str, integral_ratio: float, filter_ratio: flo
         "i", integrator, -180, -90, "an integrator, the limit of the PI design",
         f"{REFERENCES['astrom2004'].short}, eq. 8.13", ("astrom2004",)))
     return methods
+
+
+def _rule_method(plant, wc: float, N: float, position: float | None, Mt_aim: float | None) -> _Method:
+    """The placement rule, or one of its dials, for a PIDF on ``plant`` at
+    the crossover ``wc``. See :mod:`pidtuner.placement`."""
+    lag = degrees(atan(1 / N))
+    gain_slope, phase_slope = _placement.slopes(plant, wc)
+    if Mt_aim is not None:
+        how = f"for a peak of T of at most {Mt_aim:g} (an aim, not a limit)"
+    elif position is not None:
+        how = f"at position {position:g} between two equal zeros (0) and the placement rule (1)"
+    else:
+        how = "by the placement rule"
+
+    def corner(psi: float) -> float:
+        if Mt_aim is not None:
+            return _placement.peak_corner(psi, phase_slope, gain_slope, N, Mt_aim)
+        if position is not None:
+            return _placement.position_corner(psi, phase_slope, N, position)
+        return _placement.rule_corner(psi, phase_slope, N)
+
+    def design(P: complex, wc: float, theta: float) -> PID | None:
+        if theta < _placement.MIN_PHASE:
+            return None
+        return _placement.with_corner(P, wc, theta, corner(theta + lag), N)
+
+    return _Method(
+        "pidf", design, _placement.MIN_PHASE, 90 - lag, f"the integral corner {how}, filter pole at {N:g} wc",
+        f"{REFERENCES['astrom1984'].short}, eq. 9; the placement rule of pidtuner.placement, from a study that is not yet published",
+        ("astrom1984",), "a PIDF by the rule")
 
 
 def _problem(kind: str, check: LoopCheck, pm: float) -> str | None:
@@ -148,13 +188,16 @@ def _root(p: complex) -> str:
 
 
 def pid_tune(L, kind, wc=None, pm=None, *, T=None, Ms=None, Mn=None, noise=None, H2=None, filter=None,
-             placement=None, integral_ratio=None, filter_ratio=None):
+             placement=None, integral_ratio=None, filter_ratio=None, position=None, Mt_aim=None):
     """Design a PI, PID or PIDF controller by published methods.
 
     There are three ways to say what you want:
 
     - **With a crossover ``wc``**, the loop ``C L`` crosses 0 dB at ``wc`` with
-      the phase margin ``pm``. The gains come from equations.
+      the phase margin ``pm``. The gains come from equations. With
+      ``placement="rule"`` a PIDF's integral zero is put by a rule for less
+      load error, and ``position`` or ``Mt_aim`` is a dial between load error
+      and the peak of T.
     - **With ``wc`` and a limit ``Ms``**, the controller has the least load
       error of those that cross over at ``wc``: the least integrated absolute
       error (IAE) after a unit step at the input of ``L``. The peaks of the
@@ -221,19 +264,36 @@ def pid_tune(L, kind, wc=None, pm=None, *, T=None, Ms=None, Mn=None, noise=None,
         ``(Kp + Ki/s + Kd s)/(Tf^2 s^2/2 + Tf s + 1)``. It is better against
         random noise if the sample rate is more than about 40 times the
         crossover frequency. It needs a limit, ``noise`` or ``H2``.
-    placement : {"equal-zeros", "fixed-ratios", "least-error"}, optional
+    placement : {"equal-zeros", "fixed-ratios", "least-error", "rule"}, optional
         Only with ``wc``: how a PID or PIDF uses the one parameter that the
         crossover and the margin leave free. ``"equal-zeros"``, the default, is
         Ti = 4 Td (Åström & Hägglund (1984); Ziegler & Nichols (1942)).
         ``"fixed-ratios"`` puts the integral zero at ``wc/integral_ratio``, the
         rule of rtcbook 0.2.0. ``"least-error"`` is the search that ``Ms`` asks
         for. With it, you can give ``pm`` without ``Ms``, which is 2 then.
+        ``"rule"`` puts a PIDF's integral zero by a formula in the lead needed
+        and the slope of the plant's phase at ``wc``, fitted to the least load
+        error with a peak of T of at most 1.4 (or the peak of S, if higher).
+        It is for a margin of 60°, a ``filter_ratio`` from 3 to 10 and a
+        controller that must add 20° or more. It is the one method here that is
+        not from a published paper; see the notes.
     integral_ratio : float, optional
         Only for ``"fixed-ratios"``, where the default is 10.
     filter_ratio : float, optional
         Puts the PIDF's filter pole at ``filter_ratio`` times the crossover,
         with or without ``wc``. The default is 3. Leave it out with a limit on
         the noise.
+    position : float, optional
+        Only for ``"rule"``: a dial from two equal zeros (0) to the rule (1,
+        the default). Towards the rule the load error falls and the peak of T
+        rises.
+    Mt_aim : float, optional
+        Only for ``"rule"``, and not with ``position``: a dial by the peak of T
+        to aim at, from 1.2 to 1.5. A higher aim gives less load error. It is
+        an aim and not a limit: ``C.Mt`` tells what came out, with a note if
+        that is above the aim and a warning if it is more than 5% above. In its
+        test the dial passed at 1.5 and 1.4 and failed at 1.3 and 1.2. For a
+        limit that holds, use ``Ms``.
 
     Returns
     -------
@@ -255,7 +315,9 @@ def pid_tune(L, kind, wc=None, pm=None, *, T=None, Ms=None, Mn=None, noise=None,
     -----
     UserWarning
         If a simpler type than ``kind`` is returned, or if Ms, or a peak of the
-        program, is above 2.
+        program, is above 2. With ``placement="rule"``, also if two equal zeros
+        are returned in place of the rule's design, or if Mt is more than 5%
+        above ``Mt_aim``.
 
     Notes
     -----
@@ -266,6 +328,16 @@ def pid_tune(L, kind, wc=None, pm=None, *, T=None, Ms=None, Mn=None, noise=None,
     equations. Every design is then checked over all frequencies. The closed
     loop must be stable, no crossover may have a smaller margin than ``pm``,
     and the loop gain must end below 1.
+
+    With ``placement="rule"``, the gains still come from equations. The rule
+    and its two dials are from a study by this package's author that is not
+    yet published. They were tested once on random plants that no fit had
+    used, all with no pole in the right half-plane and a gain that never rises
+    with frequency; a report notes a plant that is not one of them. The rule
+    and the ``position`` dial passed their tests. ``Mt_aim`` passed at 1.5 and
+    1.4 and failed at 1.3 and 1.2. If the controller must add less than 20°,
+    or the rule's design fails the checks, two equal zeros are returned with a
+    warning. See :mod:`pidtuner.placement`.
 
     With ``wc`` and ``Ms``, the method is a search over the integral and
     derivative gains. The crossover gives the proportional gain. The loop gain
@@ -341,6 +413,17 @@ def pid_tune(L, kind, wc=None, pm=None, *, T=None, Ms=None, Mn=None, noise=None,
     >>> print(f"{C.phase_margin:.1f} {C.Ms:.2f} {C.iae:.2f}")
     67.6 1.54 1.88
 
+    A PIDF for an integrator with a lag, where the controller must add 46°:
+    two equal zeros, the placement rule, and halfway between them:
+
+    >>> G = ct.tf([1], [1, 1, 0])
+    >>> for options in ({}, {"placement": "rule"}, {"placement": "rule", "position": 0.5}):
+    ...     C = pidtuner.pid_tune(G, "PIDF", 4, **options)
+    ...     print(f"{C.phase_margin:.1f} {C.Ms:.2f} {C.Mt:.2f} {C.iae:.3f}")
+    60.0 1.25 1.18 0.293
+    60.0 1.25 1.25 0.199
+    60.0 1.25 1.20 0.233
+
     Without a crossover:
 
     >>> C = pidtuner.pid_tune(L, "PID")
@@ -386,7 +469,8 @@ def pid_tune(L, kind, wc=None, pm=None, *, T=None, Ms=None, Mn=None, noise=None,
         raise ValueError("filter_ratio must be a finite number > 0")
 
     if wc is None:
-        for name, value in (("pm", pm), ("placement", placement), ("integral_ratio", integral_ratio)):
+        for name, value in (("pm", pm), ("placement", placement), ("integral_ratio", integral_ratio), ("position", position),
+                            ("Mt_aim", Mt_aim)):
             if value is not None:
                 raise ValueError(f"{name} applies only to a design for a given crossover; give wc too, or use Ms")
         Ms = _limit(_DEFAULT_PEAK if Ms is None else Ms)
@@ -395,6 +479,11 @@ def pid_tune(L, kind, wc=None, pm=None, *, T=None, Ms=None, Mn=None, noise=None,
         placement = placement or ("equal-zeros" if Ms is None else "least-error")
         if Ms is not None and placement != "least-error":
             raise ValueError(f"Ms with wc asks for the least load error, so it doesn't go with placement={placement!r}")
+        for name, value in (("position", position), ("Mt_aim", Mt_aim)):
+            if value is not None and placement != "rule":
+                raise ValueError(f"{name} applies only to placement='rule'")
+        if placement == "rule":
+            _check_rule_arguments(kind, pm, filter_ratio, position, Mt_aim)
         pm = 60.0 if pm is None and Ms is None else pm
         if not (np.isfinite(wc) and wc > 0) or not (pm is None or 0 < pm < 90):
             raise ValueError("need a finite wc > 0 and 0 < pm < 90 degrees")
@@ -408,7 +497,8 @@ def pid_tune(L, kind, wc=None, pm=None, *, T=None, Ms=None, Mn=None, noise=None,
                                                   float(filter_ratio), T)
         else:
             design, alerts = _at_crossover(L, kind, float(wc), float(pm), placement, float(integral_ratio),
-                                           float(filter_ratio), T)
+                                           float(filter_ratio), T, *(None if dial is None else float(dial)
+                                                                     for dial in (position, Mt_aim)))
     for alert in alerts:
         warnings.warn(f"pid_tune: {alert}", UserWarning, stacklevel=2)
     return design
@@ -461,6 +551,26 @@ def _check_noise_arguments(kind, wc, T, Mn, noise, H2, filter, filter_ratio) -> 
                          "so use noise (with T) or Mn")
 
 
+def _check_rule_arguments(kind, pm, filter_ratio, position, Mt_aim) -> None:
+    """Refuse what the placement rule and its dials were not fitted and tested for."""
+    low, high = _placement.FILTERS
+    if kind != "pidf":
+        raise ValueError("placement='rule' is for a PIDF: the rule was fitted with the filter pole at "
+                         f"{low:g} to {high:g} times the crossover")
+    if pm is not None and pm != _placement.MARGIN:
+        raise ValueError(f"placement='rule' is for a phase margin of {_placement.MARGIN:g}°, the only one the rule was fitted "
+                         "and tested at")
+    if not low <= filter_ratio <= high:
+        raise ValueError(f"placement='rule' is for a filter_ratio from {low:g} to {high:g}")
+    if position is not None and Mt_aim is not None:
+        raise ValueError("give position or Mt_aim, not both")
+    if position is not None and not 0 <= position <= 1:
+        raise ValueError("position goes from 0 (two equal zeros) to 1 (the rule)")
+    lowest, highest = min(_placement.LIMITS), max(_placement.LIMITS)
+    if Mt_aim is not None and not lowest <= Mt_aim <= highest:
+        raise ValueError(f"Mt_aim goes from {lowest:g} to {highest:g}")
+
+
 def _plant(L, wc: float) -> ct.TransferFunction:
     """``L`` as a transfer function that a controller with integral action can
     make stable, as far as its poles and zeros tell."""
@@ -509,19 +619,33 @@ def _round_up(x: float) -> str:
     return f"{np.ceil(x * 10.0**digits) / 10.0**digits:.6g}"
 
 
-def _at_crossover(L, kind, wc, pm, placement, integral_ratio, filter_ratio, T) -> tuple[TunedPID, list[str]]:
+def _at_crossover(L, kind, wc, pm, placement, integral_ratio, filter_ratio, T, position=None,
+                  Mt_aim=None) -> tuple[TunedPID, list[str]]:
     """The design for a given crossover and margin, with its warnings."""
     plant = _plant_at(L, wc, T)
     methods = _methods(kind, placement, integral_ratio, filter_ratio)
+    if placement == "rule":
+        methods.insert(0, _rule_method(plant, wc, filter_ratio, position, Mt_aim))
     theta, problems, found = _search(plant, methods, wc, pm)
     if found is None:
-        raise ValueError(_explain(plant, methods, problems, theta, kind, wc, pm))
+        raise ValueError(_explain(plant, methods, problems, theta, kind, wc, pm, placement))
     method, C, check = found
 
     notes, alerts = [], []
+    why = "; ".join(f"{m.name} {problem}" for m, problem in problems)
     if method.kind != kind:
-        why = "; ".join(f"{_a(m.kind)} {problem}" for m, problem in problems)
         alerts.append(f"{why}, so this is {_a(method.kind)}")
+    elif problems:  # only the rule has another design of the same type behind it
+        alerts.append(f"{why}, so this has two equal zeros")
+    if placement == "rule" and method is methods[0]:
+        if Mt_aim is not None and check.Mt > _AIM_TOLERANCE * Mt_aim:
+            alerts.append(f"Mt is {check.Mt:.3f}, more than 5% above the {Mt_aim:g} aimed at; for a limit that holds, use the "
+                          "search, which limits the peaks of S and T: pid_tune(L, kind, wc, pm, Ms=...)")
+        elif Mt_aim is not None and check.Mt > Mt_aim:
+            notes.append(f"Mt is {check.Mt:.3f}, above the {Mt_aim:g} aimed at; the peak dial is a fit, so the aim is not a limit")
+        if not _placement.in_class(plant):
+            notes.append("the rule was fitted and tested on plants with no right-half-plane pole and a gain that never rises "
+                         "with frequency, and L is not one")
     if method.kind == "i" and abs(check.phase_margin) > pm + 0.05:
         notes.append(f"the margin is above the {pm:g}° asked for, because an integrator lags by only 90°")
     reasonable = f"{REFERENCES['garpinger2015'].short} gives 1.2 to {_MAX_PEAK:g} as the reasonable range for Ms and Mt"
@@ -532,7 +656,7 @@ def _at_crossover(L, kind, wc, pm, placement, integral_ratio, filter_ratio, T) -
     if theta > _MAX_LEAD:
         notes.append(_lead_note(theta))
     if method.kind in ("pid", "pidf"):
-        simpler = _search(plant, methods[1:], wc, pm)[2]
+        simpler = _search(plant, [m for m in methods if m.kind in ("pi", "i")], wc, pm)[2]
         if simpler is not None and simpler[0].kind == "pi":
             notes.append("a PI would also meet the margin, and would amplify measurement noise less")
     noise = None
@@ -765,14 +889,16 @@ def _nothing_robust(L, plant, program, kind, Ms, filter_ratio, lowest, limit) ->
     return f"{message}, and the highest limit allowed is {_MAX_PEAK:g}. {help}"
 
 
-def _explain(plant, methods, problems, theta, kind, wc, pm) -> str:
+def _explain(plant, methods, problems, theta, kind, wc, pm, placement=None) -> str:
     """The message for when nothing passes."""
     need = f"add {theta:.1f}°" if theta > 0 else f"lag by {-theta:.1f}°"
-    reasons = "; ".join(f"{_a(m.kind)} {problem}" for m, problem in problems if theta <= 0 or m.kind == kind)
+    reasons = "; ".join(f"{m.name} {problem}" for m, problem in problems if theta <= 0 or m.kind == kind)
     message = (f"no {kind.upper()} controller gives a {pm:g}° margin at {wc:g} rad/s, "
                f"where the controller must {need}: {reasons}. ")
     if kind == "pi" and theta > 0:
         message += "Ask for a PIDF, or try a lower wc."
+    elif placement == "rule":
+        message += "Try another wc, or another placement with a smaller pm."
     else:
         message += "Try another wc or a smaller pm."
     if _search(-plant, methods, wc, pm)[2] is not None:

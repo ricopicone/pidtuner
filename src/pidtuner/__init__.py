@@ -9,6 +9,10 @@
   allows, for when no crossover is given;
 - :mod:`~pidtuner.margins`: the analysis of a loop over all frequencies;
 - :mod:`~pidtuner.tradeoff`: what robustness costs in load error;
+- :mod:`~pidtuner.placement`: a rule for the integral zero at a given
+  crossover, with two dials between load error and the peak of T. It is the
+  one part that is not from a published paper: it comes from a study by the
+  package's author that is not yet published;
 - :mod:`~pidtuner.references`: the publications behind them.
 
 :func:`simc` and :func:`amigo` tune by published rules instead, from a simple model that

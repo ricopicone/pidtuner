@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "python-pidtuner"   # the import name is pidtuner; PyPI refuses that name (too close to pid-tuner)
-version = "0.2.0"
+version = "0.3.0.dev0"
 description = "PI, PID and PIDF tuning by published methods"
 readme = "README.md"
 license = "MIT"
